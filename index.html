@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Meus Livros</title>
+<style>
+:root{color-scheme:light dark;--bg:#f2f2f7;--card:#fff;--text:#000;--sub:#6e6e73;--line:#e5e5ea;--blue:#007aff;--fill:#e9e9ee;--red:#ff3b30}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--text:#fff;--sub:#98989f;--line:#38383a;--blue:#0a84ff;--fill:#2c2c2e;--red:#ff453a}}
+*{box-sizing:border-box;margin:0}
+body{font:17px -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,Roboto,"Segoe UI",sans-serif;background:var(--bg);color:var(--text);padding:env(safe-area-inset-top) 16px 40px}
+main{max-width:900px;margin:auto}
+header{display:flex;justify-content:space-between;align-items:center;padding:24px 0 12px}
+h1{font-size:34px;letter-spacing:-.5px}
+button,input,.btn{font:inherit;color:inherit;border:0;border-radius:12px}
+button,.btn{background:var(--fill);color:var(--blue);padding:10px 16px;cursor:pointer;font-weight:600}
+.primary{background:var(--blue);color:#fff}
+input{width:100%;background:var(--fill);padding:12px}
+#list{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));margin:16px 0}
+.book{background:var(--card);border-radius:18px;padding:12px;display:flex;gap:12px}
+.pic{width:72px;height:96px;border-radius:8px;object-fit:cover;background:var(--fill);flex:none;cursor:pointer}
+.info{flex:1;min-width:0;overflow-wrap:anywhere}
+.info b{cursor:pointer}
+small{display:block;color:var(--sub);font-size:14px}
+.qty{display:flex;align-items:center;gap:14px;margin-top:8px}
+.qty button{width:36px;height:36px;padding:0;border-radius:50%;font-size:20px}
+.empty{color:var(--sub);text-align:center;padding:48px 0;grid-column:1/-1}
+footer{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+dialog{border:0;border-radius:22px;background:var(--card);color:var(--text);width:min(440px,94vw);padding:20px}
+dialog::backdrop{background:#0007;backdrop-filter:blur(8px)}
+label{display:block;font-size:14px;color:var(--sub);margin-top:10px}
+#preview{display:block;margin:12px auto;height:140px;max-width:100%;border-radius:12px}
+.actions{display:flex;gap:8px;margin-top:18px;justify-content:flex-end}
+#del{margin-right:auto;color:var(--red)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Meus Livros</h1><button class="primary" id="add">Adicionar</button></header>
+<input id="search" type="search" placeholder="Buscar livro, categoria ou lugar" aria-label="Buscar">
+<small id="total" style="margin-top:10px"></small>
+<div id="list"></div>
+<footer>
+<button id="export">Fazer backup</button>
+<label class="btn" style="margin:0;color:var(--blue)">Restaurar backup<input id="import" type="file" accept=".json,application/json" hidden></label>
+</footer>
+</main>
+
+<dialog id="dlg">
+<form id="form">
+<h2 id="heading"></h2>
+<img id="preview" alt="Foto do livro">
+<label>Foto<input id="photo" type="file" accept="image/*"></label>
+<label>Nome<input id="name" required></label>
+<label>Categoria<input id="cat"></label>
+<label>Quantidade<input id="qty" type="number" min="0" step="1" inputmode="numeric" required></label>
+<label>Preço (R$)<input id="price" type="number" min="0" step="0.01" inputmode="decimal"></label>
+<label>Lugar (caixa ou prateleira)<input id="place"></label>
+<div class="actions">
+<button type="button" id="del">Apagar</button>
+<button type="button" id="cancel">Cancelar</button>
+<button class="primary" id="save">Salvar</button>
+</div>
+</form>
+</dialog>
+
+<script>
+const $=id=>document.getElementById(id);
+const fields=['name','cat','qty','price','place'];
+const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+let db,books=[],editing=null,photo='',loading=Promise.resolve();
+
+const open=indexedDB.open('meus-livros',1);
+open.onupgradeneeded=()=>open.result.createObjectStore('books',{keyPath:'id'});
+open.onsuccess=()=>{db=open.result;load();navigator.storage?.persist?.()};
+open.onerror=()=>alert('Não foi possível abrir o banco. Não use a aba anônima.');
+
+function write(fn){
+  const t=db.transaction('books','readwrite');
+  fn(t.objectStore('books'));
+  t.oncomplete=load;
+  t.onabort=()=>alert('Não foi possível salvar. Veja se há espaço livre.');
+}
+function load(){
+  const r=db.transaction('books').objectStore('books').getAll();
+  r.onsuccess=()=>{books=r.result.sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));render()};
+}
+function el(tag,props,...kids){
+  const e=Object.assign(document.createElement(tag),props);
+  e.append(...kids);return e;
+}
+function render(){
+  const q=$('search').value.toLowerCase();
+  const found=books.filter(b=>`${b.name} ${b.cat} ${b.place}`.toLowerCase().includes(q));
+  $('total').textContent=`Títulos: ${books.length}. Unidades: ${books.reduce((s,b)=>s+Number(b.qty),0)}.`;
+  $('list').replaceChildren(...found.map(b=>{
+    const change=d=>{b.qty=Math.max(0,Number(b.qty)+d);render();write(s=>s.put(b))};
+    const edit=()=>form(b);
+    const pic=b.photo?el('img',{src:b.photo,alt:''}):el('div');
+    pic.className='pic';pic.onclick=edit;
+    return el('article',{className:'book'},pic,el('div',{className:'info'},
+      el('b',{textContent:b.name,onclick:edit,tabIndex:0,onkeydown:e=>{if(e.key==='Enter'){e.preventDefault();edit()}}}),
+      el('small',{textContent:[b.cat,b.place].filter(Boolean).join(', ')}),
+      el('small',{textContent:money(b.price)}),
+      el('div',{className:'qty'},
+        el('button',{textContent:'−',ariaLabel:'Tirar um',onclick:()=>change(-1)}),
+        el('b',{textContent:b.qty}),
+        el('button',{textContent:'+',ariaLabel:'Somar um',onclick:()=>change(1)}))));
+  }));
+  if(!found.length)$('list').append(el('p',{className:'empty',textContent:books.length?'Nenhum livro encontrado.':'Toque em Adicionar para cadastrar o primeiro livro.'}));
+}
+function showPhoto(){$('preview').hidden=!photo;if(photo)$('preview').src=photo}
+function form(b){
+  editing=b;photo=b?.photo||'';loading=Promise.resolve();
+  $('form').reset();
+  fields.forEach(f=>$(f).value=b?.[f]??'');
+  $('heading').textContent=b?'Editar livro':'Novo livro';
+  $('del').hidden=!b;
+  showPhoto();$('dlg').showModal();
+}
+async function shrink(file){
+  const url=URL.createObjectURL(file),img=new Image();
+  img.src=url;
+  try{await img.decode()}finally{URL.revokeObjectURL(url)}
+  const k=Math.min(1,600/Math.max(img.width,img.height));
+  const c=el('canvas',{width:img.width*k,height:img.height*k});
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',.8);
+}
+$('photo').onchange=e=>{
+  const file=e.target.files[0];
+  if(!file)return;
+  $('save').disabled=true;
+  loading=shrink(file).then(d=>{photo=d;showPhoto()})
+    .catch(()=>alert('Essa foto não abriu. Tente uma em JPG.'))
+    .finally(()=>$('save').disabled=false);
+};
+$('form').onsubmit=async e=>{
+  e.preventDefault();
+  await loading;
+  const b={id:editing?.id||Date.now().toString(36),photo};
+  fields.forEach(f=>b[f]=$(f).value.trim());
+  write(s=>s.put(b));$('dlg').close();
+};
+$('add').onclick=()=>form(null);
+$('cancel').onclick=()=>$('dlg').close();
+$('del').onclick=()=>{if(confirm('Apagar este livro?')){write(s=>s.delete(editing.id));$('dlg').close()}};
+$('search').oninput=render;
+$('export').onclick=()=>{
+  const url=URL.createObjectURL(new Blob([JSON.stringify(books)],{type:'application/json'}));
+  el('a',{href:url,download:`backup-livros-${new Date().toLocaleDateString('pt-BR').replaceAll('/','-')}.json`}).click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+$('import').onchange=async e=>{
+  try{
+    const data=JSON.parse(await e.target.files[0].text());
+    if(!Array.isArray(data)||!data.every(b=>b.id&&typeof b.name==='string'&&(!b.photo||b.photo.startsWith('data:image/'))))throw 0;
+    if(confirm('Trocar os livros atuais pelos do backup?'))write(s=>{s.clear();data.forEach(b=>s.put(b))});
+  }catch{alert('Esse arquivo não é um backup válido.')}
+  e.target.value='';
+};
+</script>
+</body>
+</html>
