@@ -54,7 +54,8 @@ label{display:block;font-size:14px;color:var(--sub);margin-top:10px}
 <form id="form">
 <h2 id="heading"></h2>
 <img id="preview" alt="Foto do livro">
-<label>Foto<input id="photo" type="file" accept="image/*"></label>
+<label>Tirar foto<input id="cam" type="file" accept="image/*" capture="environment"></label>
+<label>Escolher da galeria<input id="photo" type="file" accept="image/*"></label>
 <label>Nome<input id="name" required></label>
 <label>Categoria<input id="cat"></label>
 <label>Quantidade<input id="qty" type="number" min="0" step="1" inputmode="numeric" required></label>
@@ -139,6 +140,7 @@ $('photo').onchange=e=>{
     .catch(()=>alert('Essa foto não abriu. Tente uma em JPG.'))
     .finally(()=>$('save').disabled=false);
 };
+$('cam').onchange=$('photo').onchange;
 $('form').onsubmit=async e=>{
   e.preventDefault();
   await loading;
